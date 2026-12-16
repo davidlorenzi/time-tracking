@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { signOutAction } from "@/actions/auth";
 import { NAV_ITEMS, SECONDARY_NAV_ITEMS } from "@/lib/nav";
 
 import { navIconForIndex, secondaryIconForHref } from "./nav-icons";
@@ -13,7 +14,7 @@ export function TopNav() {
           href="/dashboard"
           className="shrink-0 text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-50"
         >
-          Time
+          DL Cons Time Tracker
         </Link>
         <nav
           className="hidden items-center gap-1 md:flex"
@@ -48,6 +49,14 @@ export function TopNav() {
               </NavLink>
             );
           })}
+          <form action={signOutAction} className="hidden md:block">
+            <button
+              type="submit"
+              className="flex h-10 items-center rounded-lg px-3 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
+            >
+              Sign out
+            </button>
+          </form>
         </nav>
       </div>
     </header>

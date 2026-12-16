@@ -5,9 +5,12 @@ import type { Database } from "@/lib/types/database";
 import { getSupabasePublicEnv } from "@/lib/env";
 import type { CookieToSet } from "@/lib/supabase/cookie-types";
 
+/** Reachable without a session. */
+const PUBLIC_PATHS = ["/login", "/offline"];
+
 /**
- * Refreshes the auth session and forwards cookies on the response.
- * Call from root `middleware.ts`.
+ * Refreshes the auth session, forwards cookies on the response, and sends
+ * signed-out visitors to `/login`. Call from root `middleware.ts`.
  */
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
@@ -30,7 +33,25 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-  return supabaseResponse;
+  const { pathname } = request.nextUrl;
+  const isPublic = PUBLIC_PATHS.includes(pathname);
+
+  let redirectTo: string | null = null;
+  if (!user && !isPublic) redirectTo = "/login";
+  else if (user && pathname === "/login") redirectTo = "/dashboard";
+  if (!redirectTo) return supabaseResponse;
+
+  const target = request.nextUrl.clone();
+  target.pathname = redirectTo;
+  target.search = "";
+  const redirectResponse = NextResponse.redirect(target);
+  // Keep any refreshed session cookies on the redirect.
+  supabaseResponse.cookies
+    .getAll()
+    .forEach((cookie) => redirectResponse.cookies.set(cookie));
+  return redirectResponse;
 }

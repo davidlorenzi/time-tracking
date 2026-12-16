@@ -4,16 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Personal time-tracking app. Two separate apps share one Supabase (Postgres) backend:
+Personal time-tracking app ("DL Cons Time Tracker"): Next.js 16 (App Router) + React 19 + Tailwind CSS 4 + Zod on a Supabase (Postgres) backend. It is an installable PWA, deployed on Vercel, and every route except `/login` and `/offline` requires a Supabase session (single user, email + password).
 
-- **Web app** (repo root): Next.js 16 (App Router) + React 19 + Tailwind CSS 4 + Zod.
-- **Desktop widget** (`widget/`): Tauri 2 + Vite + React, a small quick-add/summary panel. It has its own `package.json` and `node_modules`, and talks to Supabase directly from the client (no Next.js involved). Excluded from the root ESLint/TS config.
-
-Data model: `clients` → `projects` → `time_entries`, plus a single-row `app_settings` table (calendar colors, billable threshold, work days, extra holidays; defaults in `src/lib/settings-defaults.ts`). Revenue is derived, not stored, and computed in `src/lib/data/summaries.ts`: hourly projects use `(client daily_rate / 8) * hours` (`src/lib/data/revenue.ts`); `projects.billing_type` `fixed_budget` accrues `flat_amount / budget_hours` per billable hour up to the budget, `fixed_monthly` books `flat_amount` once per month, on the date of the project's last billable entry that month. The widget mirrors all three in `widget/src/lib/revenue.ts` (`computeRevenue`, fed by `fetchSummary` in `widget/src/lib/queries.ts`); keep it in sync with `buildSummary` in `summaries.ts`. Postgres `numeric` can arrive as a string, so use `toNumber`.
+Data model: `clients` → `projects` → `time_entries`, plus a single-row `app_settings` table (calendar colors, billable threshold, work days, extra holidays; defaults in `src/lib/settings-defaults.ts`). Revenue is derived, not stored, and computed in `src/lib/data/summaries.ts`: hourly projects use `(client daily_rate / 8) * hours` (`src/lib/data/revenue.ts`); `projects.billing_type` `fixed_budget` accrues `flat_amount / budget_hours` per billable hour up to the budget, `fixed_monthly` books `flat_amount` once per month, on the date of the project's last billable entry that month. Postgres `numeric` can arrive as a string, so use `toNumber`.
 
 ## Commands
-
-Web app (repo root):
 
 ```bash
 npm run dev     # next dev --turbopack
@@ -22,19 +17,11 @@ npm run lint    # eslint
 npx tsc --noEmit
 ```
 
-Widget (run inside `widget/`):
-
-```bash
-npm run dev          # vite only
-npm run tauri dev    # full desktop app
-npm run build        # tsc && vite build
-```
-
 There is no test suite. Schema changes live in `supabase/migrations/NNN_*.sql` and must be applied manually in Supabase (there is no migration runner in the repo).
 
-Env: copy `.env.example` → `.env.local` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`). The widget needs `widget/.env` with the same values under `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`.
+Env: copy `.env.example` → `.env.local` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`).
 
-## Web app architecture
+## Architecture
 
 Layered, with a consistent flow for every entity (clients, projects, time-entries, summaries, import-export):
 
@@ -44,14 +31,11 @@ Layered, with a consistent flow for every entity (clients, projects, time-entrie
 4. **Client refresh**: after a mutation, client components call `router.refresh()` and `dispatchAppDataRefresh()` (`src/lib/app-events.ts`) so client-fetched dashboard summaries refetch.
 
 Other notes:
-- Auth session refresh happens in root `middleware.ts` → `src/lib/supabase/middleware.ts`; use `src/lib/supabase/server.ts` in actions/RSC and `client.ts` in the browser.
+- Auth: root `middleware.ts` → `src/lib/supabase/middleware.ts` refreshes the session and redirects signed-out requests to `/login` (public paths are listed in `PUBLIC_PATHS` there). Sign-in/out are Server Actions in `src/actions/auth.ts`; there is no sign-up, the user is created in the Supabase dashboard. RLS allows only the `authenticated` role (`supabase/migrations/004_auth_policies.sql`). Use `src/lib/supabase/server.ts` in actions/RSC and `client.ts` in the browser.
+- PWA: `src/app/manifest.ts`, icons in `public/`, and a hand-written `public/sw.js` registered in production only by `src/components/pwa/register-service-worker.tsx`. It caches build assets and the `/offline` page, never pages or data. `manifest.webmanifest` and `sw.js` are excluded from the middleware matcher so they load without a session.
 - Path alias `@/*` → `src/*`.
 - UI is custom (no component library): primitives in `src/components/ui/`, mobile bottom nav + desktop top nav in `src/components/layout/`. Tables have separate mobile card (`md:hidden`) and desktop layouts.
 - Only `Active` projects are offered in the quick-add bar; new entries inherit the project's `default_billable`.
 - Calendar (`/calendar`): `src/components/calendar/*`; day type (workday/weekend/holiday, Italian holidays computed in `src/lib/holidays.ts`) and threshold state come from `src/lib/calendar-days.ts`. The day side panel reuses `EntryCard`/`useEntryEdit` from `src/components/time/entry-edit.tsx`, shared with the time-entries table.
 - Overlays: `Sheet` (right drawer on desktop, bottom sheet on mobile) and `useToast()` (`toast`, promise-based `confirm`) from `src/components/ui/`; use them instead of `alert`/`confirm`.
 - CSV import/export: `src/lib/csv*.ts`, `src/lib/validation/csv-import.ts`, `src/actions/import-export.ts`.
-
-## Widget notes
-
-Queries are in `widget/src/lib/queries.ts` (direct supabase-js calls that throw on error, unlike the web app's `ActionResult` style). Native window behavior (positioning, tray, etc.) is in `widget/src-tauri/src/lib.rs`, with permissions in `widget/src-tauri/capabilities/default.json`. If you change shared schema or revenue logic, update both apps.
